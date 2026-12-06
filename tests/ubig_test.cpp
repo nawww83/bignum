@@ -1,6 +1,7 @@
 #include "ubig_test.hpp"
 #include "../ubig.hpp"
 #include "../u128.hpp"
+#include "../ulow.hpp"
 #include <cassert>
 #include <iostream>
 #include <vector>
@@ -236,5 +237,69 @@ void stress_test_u256(int iterations)
     std::cout << "Stress Test COMPLETED SUCCESSFULLY!" << std::endl;
 }
 
+// Проверки "узких" Half (uint32_t/uint16_t) и ULOW: раньше для них были
+// неверны countl_zero/bit_width, не работали toString() и деление в
+// резервной ветке.
+void narrow_half_test()
+{
+    {
+        using B = UBig<uint32_t>;
+        static_assert(B::WIDTH == 64);
+        assert(B{1u}.bit_width() == 1);
+        assert(B{1u}.countl_zero() == 63);
+        assert((B{0u, 1u}).bit_width() == 33);
+        assert((B{0u, 1u}).countl_zero() == 31);
+        assert((B{0u, 1u}).countr_zero() == 32);
+
+        const uint64_t av = 0xFEDCBA9876543210ull;
+        const uint64_t bv = 0x0123456789ABCDEFull;
+        const B a{static_cast<uint32_t>(av), static_cast<uint32_t>(av >> 32)};
+        const B b{static_cast<uint32_t>(bv), static_cast<uint32_t>(bv >> 32)};
+        const auto [q, r] = a / b;
+        assert(q.low() == static_cast<uint32_t>(av / bv));
+        assert(q.high() == static_cast<uint32_t>((av / bv) >> 32));
+        assert(r.low() == static_cast<uint32_t>(av % bv));
+        assert(r.high() == 0u);
+        assert(B::fromString(a.toString()) == a);
+        assert(B{0u}.toString() == "0");
+    }
+    {
+        using B = UBig<uint16_t>;
+        static_assert(B::WIDTH == 32);
+        assert(B{1u}.bit_width() == 1);
+        assert(B{1u}.countl_zero() == 31);
+
+        // Регрессия: 4294815518 / 3035 = 1415095 (ост. 2193). Раньше
+        // возвращалось 2^32 - 1415095 из-за ошибки знака в fallback-делении.
+        const uint32_t av = 4294815518u;
+        const B a{static_cast<uint16_t>(av), static_cast<uint16_t>(av >> 16)};
+        const auto [q, r] = a / static_cast<uint16_t>(3035);
+        assert(q.low() == static_cast<uint16_t>(1415095u));
+        assert(q.high() == static_cast<uint16_t>(1415095u >> 16));
+        assert(r == static_cast<uint16_t>(2193));
+        assert(a.toString() == "4294815518");
+        assert(B::fromString(a.toString()) == a);
+    }
+    {
+        using L = UBig<low64::ULOW>;
+        static_assert(L::WIDTH == 128);
+        assert(L{low64::ULOW{1}}.bit_width() == 1);
+        assert(L{low64::ULOW{1}}.toString() == "1");
+
+        const L big = L::fromString("123456789012345678901234567890");
+        assert(big.toString() == "123456789012345678901234567890");
+
+        const L a{low64::ULOW{1000}};
+        const L b{low64::ULOW{7}};
+        const auto [q, r] = a / b;
+        assert(q.low()() == 142);
+        assert(r.low()() == 6);
+
+        // mult_ext: 2^32 * 2^32 = 2^64 => low = 0, high = 1.
+        const L sq = L::mult_ext(low64::ULOW{1ull << 32}, low64::ULOW{1ull << 32});
+        assert(sq.low()() == 0);
+        assert(sq.high()() == 1);
+    }
+}
 
 }

@@ -12,4 +12,6 @@ namespace tests_ubig
     void test_u256_division();
 
     void stress_test_u256(int iterations = 100000);
+
+    void narrow_half_test();
 }

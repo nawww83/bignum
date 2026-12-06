@@ -1,9 +1,10 @@
 #pragma once
 
-#include <cstdint>
 #include <bit>
-#include <utility>   // std::pair, std::tie
-#include <limits>    // std::numeric_limits
+#include <cstdint>
+#include <limits>
+#include <type_traits>
+#include <utility>   // std::pair
 
 namespace low64
 {
@@ -13,6 +14,13 @@ namespace low64
     class ULOW
     {
     public:
+        /**
+         * @brief Явная разрядность типа.
+         * @details Используется bignum::generic::bit_size, чтобы UBig<ULOW>
+         *          имел корректную ширину (128 бит), а не 0.
+         */
+        static constexpr uint32_t WIDTH = 64;
+
         // --- Конструкторы ---
         constexpr ULOW() noexcept = default;
         constexpr ULOW(uint64_t value) noexcept : mValue(value) {}
@@ -24,6 +32,11 @@ namespace low64
         [[nodiscard]] constexpr uint64_t operator()() const noexcept { return mValue; }
         [[nodiscard]] constexpr uint64_t& operator()() noexcept { return mValue; }
 
+        /**
+         * @brief Младшие 64 бита (совместимо с U128/UBig::to_uint64()).
+         */
+        [[nodiscard]] constexpr uint64_t to_uint64() const noexcept { return mValue; }
+
         // --- Унарные операторы ---
         [[nodiscard]] constexpr ULOW operator~() const noexcept { return ULOW{~mValue}; }
         [[nodiscard]] constexpr ULOW operator-() const noexcept { return ULOW{0ull - mValue}; }
@@ -32,14 +45,14 @@ namespace low64
         // Используем лаконичную форму для лучшей оптимизации NRVO
         [[nodiscard]] constexpr ULOW operator<<(uint32_t s) const noexcept { return ULOW{mValue << s}; }
         [[nodiscard]] constexpr ULOW operator>>(uint32_t s) const noexcept { return ULOW{mValue >> s}; }
-        
+
         constexpr ULOW& operator<<=(uint32_t s) noexcept { mValue <<= s; return *this; }
         constexpr ULOW& operator>>=(uint32_t s) noexcept { mValue >>= s; return *this; }
 
         [[nodiscard]] constexpr ULOW operator&(const ULOW& rhs) const noexcept { return ULOW{mValue & rhs.mValue}; }
         [[nodiscard]] constexpr ULOW operator|(const ULOW& rhs) const noexcept { return ULOW{mValue | rhs.mValue}; }
         [[nodiscard]] constexpr ULOW operator^(const ULOW& rhs) const noexcept { return ULOW{mValue ^ rhs.mValue}; }
-        
+
         constexpr ULOW& operator&=(const ULOW& rhs) noexcept { mValue &= rhs.mValue; return *this; }
         constexpr ULOW& operator|=(const ULOW& rhs) noexcept { mValue |= rhs.mValue; return *this; }
         constexpr ULOW& operator^=(const ULOW& rhs) noexcept { mValue ^= rhs.mValue; return *this; }
@@ -64,29 +77,38 @@ namespace low64
             return { ULOW{mValue / rhs.mValue}, ULOW{mValue % rhs.mValue} };
         }
 
-        constexpr std::pair<ULOW, ULOW> operator/=(const ULOW& rhs) noexcept {
-            auto res = *this / rhs;
-            *this = res.first;
-            return res;
+        constexpr ULOW& operator/=(const ULOW& rhs) noexcept {
+            mValue /= rhs.mValue;
+            return *this;
         }
 
         // --- Взаимодействие с внешними типами (UBig) ---
         /**
          * @brief Оператор умножения (ULOW * UBig).
          * Использует концепт C++20, чтобы не перехватывать лишние типы.
+         * ULOW исключён, иначе ограничение ссылается само на себя.
          */
         template <typename T>
-        requires requires(T t, ULOW u) { t * u; }
+        requires (!std::is_same_v<std::decay_t<T>, ULOW>) && requires(T t, ULOW u) { t * u; }
         [[nodiscard]] constexpr T operator*(const T& rhs) const {
             return rhs * (*this);
         }
 
         template <typename T>
+        requires (!std::is_same_v<std::decay_t<T>, ULOW>)
         T& operator*=(const T&) = delete;
 
         // --- Утилиты ---
         [[nodiscard]] constexpr int countl_zero() const noexcept {
             return std::countl_zero(mValue);
+        }
+
+        [[nodiscard]] constexpr int countr_zero() const noexcept {
+            return std::countr_zero(mValue);
+        }
+
+        [[nodiscard]] constexpr int popcount() const noexcept {
+            return std::popcount(mValue);
         }
 
         [[nodiscard]] constexpr int mod10() const noexcept {

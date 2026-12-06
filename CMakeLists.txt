@@ -43,7 +43,11 @@ target_include_directories(bignum_tests PRIVATE
 
 # Базовые флаги предупреждений и оптимизаций компилятора
 if(MSVC)
-    target_compile_options(bignum_tests PRIVATE /W4 /permissive-)
+    target_compile_options(bignum_tests PRIVATE /W4 /permissive- /UNDEBUG)
 else()
-    target_compile_options(bignum_tests PRIVATE -Wall -Wextra -Wpedantic)
+    target_compile_options(bignum_tests PRIVATE -Wall -Wextra -Wpedantic -UNDEBUG)
 endif()
+
+# Регистрация тестов в CTest: ctest --test-dir build --output-on-failure
+enable_testing()
+add_test(NAME bignum_tests COMMAND bignum_tests)

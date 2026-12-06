@@ -1,12 +1,17 @@
 #include <iostream>
+#include <string_view>
 #include "tests/u128_test.hpp"
 #include "tests/i128_test.hpp"
 #include "tests/ubig_test.hpp"
 #include "tests/benchmark.hpp"
 
-int main()
+int main(int argc, char **argv)
 {
-    constexpr bool RUN_LONG_TESTS = true;
+    // Долгие тесты (сотни миллионов итераций) включаются только явно: --long
+    bool RUN_LONG_TESTS = false;
+    for (int i = 1; i < argc; ++i)
+        if (std::string_view(argv[i]) == "--long")
+            RUN_LONG_TESTS = true;
     {
         using namespace bench;
         modulo_poly_calc();
@@ -64,6 +69,8 @@ int main()
 
         div_mod_test();
 
+        numeric_limits_test();
+
         std::cout << "Ok.\n";
     }
 
@@ -99,6 +106,8 @@ int main()
         debug_test();
 
         test_u256_division();
+
+        narrow_half_test();
 
         stress_test_u256();
 

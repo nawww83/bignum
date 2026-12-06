@@ -57,6 +57,8 @@ namespace tests_u128
 
     void div_mod_test();
 
+    void numeric_limits_test();
+
     void random_half_division_test(uint64_t min_value, uint64_t max_value, int num_of_parts, size_t number_of_iterations_per_part);
 
     void random_full_division_test(uint64_t min_value, uint64_t max_value, int num_of_parts, size_t number_of_iterations_per_part);

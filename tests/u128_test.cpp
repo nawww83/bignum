@@ -1,4 +1,5 @@
 #include <cassert>
+#include <limits>
 #include <random>
 #include <iostream>
 #include <string>
@@ -718,6 +719,53 @@ void stressTestU128()
             U128 y = nroot(x, 17);
             assert(y.toString() == "171");
         }
+        // Регрессия: при m >~ 18 int_power_fast переполнялся по модулю 2^128,
+        // из-за чего nroot возвращал завышенный корень.
+        {
+            const U128 x = U128::max();
+            assert(nroot(x, 31) == U128{17});
+            assert(nroot(x, 50) == U128{5});
+            assert(nroot(x, 118) == U128{2});
+            assert(nroot(x, 127) == U128{2});
+            assert(nroot(U128{0, 1ull << 63}, 50) == U128{5});
+        }
+        // Точные степени: nroot(p^m, m) == p, nroot(p^m - 1, m) == p - 1.
+        {
+            const U128 p3 = U128::fromString("147808829414345923316083210206383297601"); // 3^80
+            assert(nroot(p3, 80) == U128{3});
+            assert(nroot(p3 - U128{1}, 80) == U128{2});
+
+            const U128 p5 = U128::fromString("88817841970012523233890533447265625"); // 5^50
+            assert(nroot(p5, 50) == U128{5});
+            assert(nroot(p5 - U128{1}, 50) == U128{4});
+
+            const U128 p7 = U128::fromString("107006904423598033356356300384937784807"); // 7^45
+            assert(nroot(p7, 45) == U128{7});
+            assert(nroot(p7 - U128{1}, 45) == U128{6});
+        }
+        // Инвариант r^m <= x < (r+1)^m для всех m = 2..127.
+        {
+            const U128 xs[] = {
+                U128::max(),
+                U128{0, 1ull << 63},
+                U128{0, 1ull << 62},
+                U128{1000000000ull},
+                U128{0, 3ull},
+            };
+            for (const U128 &x : xs)
+            {
+                for (uint32_t m = 2; m < 128; ++m)
+                {
+                    const U128 r = nroot(x, m);
+                    bool ovf = false;
+                    const U128 pm = int_power_fast(r, m, &ovf);
+                    assert(ovf || pm <= x);
+                    bool ovf2 = false;
+                    const U128 pm1 = int_power_fast(r + U128{1}, m, &ovf2);
+                    assert(ovf2 || pm1 > x);
+                }
+            }
+        }
     }
 
     void mult_mod_test()
@@ -879,6 +927,38 @@ void stressTestU128()
             assert(x1 == U128{0ull});
             assert(x2 == U128{0ull});
         }
+        // Большие простые модули: Тонелли — Шенкса вместо перебора O(p).
+        {
+            const U128 p{0xFFFFFFFFFFFFFFFFull, 0x7FFFFFFFFFFFFFFFull}; // 2^127 - 1
+            const U128 r{1234567890123456789ull};
+            const U128 x = mult_mod(r, r, p);
+            assert(is_quadratic_residue(x, p));
+            auto [a, b] = sqrt_mod(x, p);
+            assert(a <= b);
+            assert(mult_mod(a, a, p) == x);
+            assert(mult_mod(b, b, p) == x);
+            assert(a + b == p); // a и b — дополнения друг друга
+            assert((a == r) || (b == r));
+        }
+        {
+            const U128 p{2305843009213693951ull}; // 2^61 - 1
+            const U128 r{987654321ull};
+            const U128 x = mult_mod(r, r, p);
+            auto [a, b] = sqrt_mod(x, p);
+            assert(a <= b);
+            assert(mult_mod(a, a, p) == x);
+            assert(mult_mod(b, b, p) == x);
+            assert(a + b == p);
+        }
+        // Нерезидент: корней нет, возвращается (0, 0).
+        {
+            const U128 p{2305843009213693951ull};
+            U128 z{2};
+            while (is_quadratic_residue(z, p))
+                ++z;
+            auto [a, b] = sqrt_mod(z, p);
+            assert(a == U128{0} && b == U128{0});
+        }
     }
 
     void div_mod_test()
@@ -927,6 +1007,55 @@ void stressTestU128()
             auto q = div_mod(x, y, p);
             assert(q == U128{0});
         }
+        // Большие p: раньше rx += p переполнялся по модулю 2^128,
+        // и div_mod возвращал неверный результат.
+        {
+            const U128 p = U128::max(); // 2^128 - 1
+            const U128 q = div_mod(U128{1}, U128{2}, p);
+            assert((q == U128{0, 1ull << 63})); // 2^127
+            assert(mult_mod(q, U128{2}, p) == U128{1});
+        }
+        {
+            const U128 p = U128::max() - U128{1}; // 2^128 - 2
+            const U128 q = div_mod(U128{2}, U128{4}, p);
+            assert((q == U128{0, 1ull << 62})); // 2^126
+            assert(mult_mod(q, U128{4}, p) == U128{2});
+        }
+        {
+            // gcd(4, p) = 2, решение существует (x чётный).
+            const U128 p = U128::max() - U128{1};
+            const U128 q = div_mod(U128{6}, U128{4}, p);
+            assert(mult_mod(q, U128{4}, p) == U128{6});
+        }
+        {
+            // gcd(4, p) = 2, x нечётный — решения нет.
+            const U128 p = U128::max() - U128{1};
+            assert(div_mod(U128{1}, U128{4}, p) == U128{0});
+        }
+    }
+
+    void numeric_limits_test()
+    {
+        using U128 = bignum::u128::U128;
+        static_assert(std::numeric_limits<U128>::is_specialized);
+        static_assert(!std::numeric_limits<U128>::is_signed);
+        static_assert(std::numeric_limits<U128>::is_integer);
+        static_assert(std::numeric_limits<U128>::is_exact);
+        static_assert(std::numeric_limits<U128>::is_bounded);
+        static_assert(std::numeric_limits<U128>::is_modulo);
+        static_assert(std::numeric_limits<U128>::radix == 2);
+        static_assert(std::numeric_limits<U128>::digits == 128);
+        static_assert(std::numeric_limits<U128>::digits10 == 38);
+        static_assert(std::numeric_limits<U128>::max_digits10 == 0);
+        static_assert(!std::numeric_limits<U128>::has_infinity);
+        static_assert(!std::numeric_limits<U128>::has_quiet_NaN);
+        static_assert(!std::numeric_limits<U128>::has_signaling_NaN);
+        static_assert(std::numeric_limits<U128>::has_denorm == std::denorm_absent);
+        static_assert(std::numeric_limits<U128>::round_style == std::round_toward_zero);
+
+        assert(std::numeric_limits<U128>::min() == U128{0});
+        assert(std::numeric_limits<U128>::lowest() == U128{0});
+        assert(std::numeric_limits<U128>::max() == U128::max());
     }
 
     void random_half_division_test(uint64_t min_value, uint64_t max_value, int num_of_parts, size_t number_of_iterations_per_part)

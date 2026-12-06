@@ -5,7 +5,11 @@
 
 #pragma once
 
+#include <algorithm>
+#include <compare>
 #include <cstdint>      // uint64_t, uint32_t, uint16_t, uint8_t
+#include <string>
+#include <utility>
 #include "u128.hpp"     // U128
 #include "sign.hpp"     // Sign
 #include "singular.hpp" // Singular
@@ -103,12 +107,12 @@ namespace bignum::i128
 
         bool is_overflow() const
         {
-            return mSingular.is_overflow() && !mSingular.is_nan();
+            return mSingular.is_overflow();
         }
 
         bool is_nan() const
         {
-            return mSingular.is_nan() && !mSingular.is_overflow();
+            return mSingular.is_nan();
         }
 
         bool is_zero() const
@@ -449,6 +453,8 @@ namespace bignum::i128
             assert(rhs != 0);
             const I128 &X = *this;
             const u64 Y = rhs;
+            if (rhs == 0)
+                return {I128{0}, 0};
             if (X.is_overflow())
             {
                 I128 result;
@@ -475,6 +481,8 @@ namespace bignum::i128
         std::pair<I128, I128> operator/(const I128 &rhs) const
         {
             assert(!rhs.is_zero());
+            if (rhs.is_zero())
+                return {I128{0}, I128{0}};
             const I128 &X = *this;
             const I128 &Y = rhs;
             if (X.is_overflow() || Y.is_overflow())
